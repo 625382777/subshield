@@ -338,3 +338,124 @@ export function buildIcs(subs: readonly Subscription[], fromIso: string): string
   lines.push('END:VCALENDAR');
   return lines.join('\r\n') + '\r\n';
 }
+
+export interface OverlapGroup {
+  category: CategoryId;
+  count: number;
+  monthlySum: number;
+  yearlyPotentialSave: number;
+  names: string[];
+}
+
+export interface HealthReport {
+  score: number;
+  grade: 'A+' | 'A' | 'B' | 'C' | 'D';
+  overlaps: OverlapGroup[];
+  urgentTrials: number;
+  overBudget: boolean;
+}
+
+/**
+ * Evaluates subscription portfolio hygiene (0-100): penalizes overlapping paid services
+ * in the same category, urgent expiring trials <=3 days away, and over-budget spending;
+ * rewards cancelling unused plans.
+ */
+export function analyzeSubscriptionHealth(
+  subs: readonly Subscription[],
+  baseCurrency: CurrencyCode,
+  monthlyBudget: number | null,
+  fromIso: string
+): HealthReport {
+  const active = subs.filter((s) => s.status === 'active');
+  const sum = totalsSummary(subs, baseCurrency);
+  const byCat = new Map<CategoryId, { names: string[]; monthlies: number[]; yearlies: number[] }>();
+
+  let urgentTrials = 0;
+  for (const s of active) {
+    const m = monthlyEquivalent(s, baseCurrency);
+    const y = yearlyEquivalent(s, baseCurrency);
+    const grp = byCat.get(s.category) ?? { names: [], monthlies: [], yearlies: [] };
+    grp.names.push(s.name);
+    grp.monthlies.push(m);
+    grp.yearlies.push(y);
+    byCat.set(s.category, grp);
+
+    if (s.isTrial) {
+      const due = effectiveDueDate(s, fromIso);
+      const left = daysUntil(due, fromIso);
+      if (left <= 3) urgentTrials++;
+    }
+  }
+
+  const overlaps: OverlapGroup[] = [];
+  for (const [category, grp] of byCat.entries()) {
+    if (grp.names.length >= 2) {
+      const monthlySum = grp.monthlies.reduce((a, b) => a + b, 0);
+      const minYearly = Math.min(...grp.yearlies);
+      overlaps.push({
+        category,
+        count: grp.names.length,
+        monthlySum,
+        yearlyPotentialSave: minYearly,
+        names: grp.names
+      });
+    }
+  }
+  overlaps.sort((a, b) => b.yearlyPotentialSave - a.yearlyPotentialSave);
+
+  const overBudget = Boolean(monthlyBudget && monthlyBudget > 0 && sum.monthlyTotal > monthlyBudget);
+  let score = 96;
+  score -= overlaps.length * 10;
+  score -= urgentTrials * 8;
+  if (overBudget) score -= 18;
+  if (active.length >= 8) score -= 8;
+  score += Math.min(12, sum.cancelledCount * 4);
+  score = Math.max(20, Math.min(100, Math.round(score)));
+
+  const grade: HealthReport['grade'] =
+    score >= 95 ? 'A+' : score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : 'D';
+
+  return { score, grade, overlaps, urgentTrials, overBudget };
+}
+
+export interface SavingsBadge {
+  id: 'first_cut' | 'club_100' | 'trial_defender' | 'legend_500';
+  emoji: string;
+  en: string;
+  zh: string;
+  unlocked: boolean;
+}
+
+export function savingsBadges(summary: TotalsSummary, subs: readonly Subscription[]): SavingsBadge[] {
+  const cancelledTrials = subs.filter((s) => s.status === 'cancelled' && s.isTrial).length;
+  return [
+    {
+      id: 'first_cut',
+      emoji: '✂️',
+      en: 'First Cut',
+      zh: '首刀止损',
+      unlocked: summary.cancelledCount >= 1
+    },
+    {
+      id: 'club_100',
+      emoji: '💵',
+      en: '$100/yr Saver',
+      zh: '年省百元党',
+      unlocked: summary.savedYearly >= 100
+    },
+    {
+      id: 'trial_defender',
+      emoji: '🛡️',
+      en: 'Trial Escaper',
+      zh: '试用逃生专家',
+      unlocked: cancelledTrials >= 1 || summary.cancelledCount >= 2
+    },
+    {
+      id: 'legend_500',
+      emoji: '🏆',
+      en: '$500+ Legend',
+      zh: '年省五百大神',
+      unlocked: summary.savedYearly >= 500
+    }
+  ];
+}

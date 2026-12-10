@@ -7,6 +7,7 @@ import { convertAmount, formatMoney } from '../src/data/currencies.ts';
 import {
   addCycle,
   addMonthsClamped,
+  analyzeSubscriptionHealth,
   buildCsv,
   buildIcs,
   categoryBreakdown,
@@ -14,6 +15,7 @@ import {
   effectiveDueDate,
   monthlyEquivalent,
   monthlyForecast12,
+  savingsBadges,
   totalsSummary,
   trialAlerts,
   upcomingRenewals,
@@ -166,6 +168,21 @@ const csv = buildCsv(allSubs);
 check(csv.includes('id,name,category,status') && csv.includes('Adobe CC'), 'CSV includes header and rows');
 const ics = buildIcs(allSubs, '2026-12-10');
 check(ics.includes('BEGIN:VCALENDAR') && ics.includes('TRIGGER:-P1D') && !ics.includes('Old Gym'), 'ICS exports active events with alarm only');
+
+// 6. v1.1 Health Score, Overlap Detector & Savings Challenge Badges
+const dupStream: Subscription[] = [
+  ...allSubs,
+  { ...staleMonthly, id: 'dup1', name: 'Netflix Dup', category: 'streaming', price: 15, status: 'active' },
+  { ...staleMonthly, id: 'dup2', name: 'Disney+', category: 'streaming', price: 12, status: 'active' }
+];
+const hDup = analyzeSubscriptionHealth(dupStream, 'USD', 80, '2026-12-10');
+check(hDup.overlaps.length === 1 && hDup.overlaps[0].category === 'streaming', 'detects duplicate category overlap');
+check(hDup.overlaps[0].yearlyPotentialSave === 144, 'estimates minimum overlap savings ($144/yr)');
+check(hDup.overBudget && hDup.urgentTrials === 1 && hDup.score < 90, 'health score reflects over-budget, trials & overlaps');
+const hClean = analyzeSubscriptionHealth([cancelledSub], 'USD', 200, '2026-12-10');
+check(hClean.score >= 95 && hClean.grade === 'A+', 'clean/saved portfolio scores A+');
+const badges = savingsBadges(tot, allSubs);
+check(badges.filter((b) => b.unlocked).length === 2, 'unlocks First Cut & $100/yr Saver badges for $480 cancelled savings');
 
 console.log(failures === 0 ? 'ALL_SELFTESTS_PASSED' : `${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

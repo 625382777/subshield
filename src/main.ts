@@ -5,6 +5,7 @@ import type { BillingCycle, CategoryId, CurrencyCode, Lang, PresetService, Subsc
 import {
   addCycle,
   addDays,
+  analyzeSubscriptionHealth,
   buildCsv,
   buildIcs,
   categoryBreakdown,
@@ -12,6 +13,7 @@ import {
   effectiveDueDate,
   monthlyEquivalent,
   monthlyForecast12,
+  savingsBadges,
   todayIso,
   totalsSummary,
   trialAlerts,
@@ -92,7 +94,7 @@ class SubShieldApp {
   private subQuery = '';
   private subCat: CategoryId | 'all' = 'all';
   private subStatus: SubStatusFilter = 'active';
-  private activeSheet: 'pro' | 'add' | 'detail' | 'budget' | null = null;
+  private activeSheet: 'pro' | 'add' | 'detail' | 'budget' | 'goal' | null = null;
   private openSubId: string | null = null;
   private toastTimer = 0;
 
@@ -167,6 +169,7 @@ class SubShieldApp {
       lang: lang === 'zh' ? 'zh' : 'en',
       baseCurrency: 'USD',
       monthlyBudget: 160,
+      savingsGoalYearly: 600,
       isPro: shot !== 'pro',
       subscriptions: [
         {
@@ -471,6 +474,20 @@ class SubShieldApp {
           <p>${esc(L.emptySub)}</p>
         </div>`;
 
+    const health = analyzeSubscriptionHealth(this.state.subscriptions, base, this.state.monthlyBudget, now);
+    const healthHtml =
+      sum.activeCount > 0
+        ? `<div class="health-card" id="health-score-card">
+             <div>
+               <div style="font-weight:800;font-size:14px">🛡️ ${esc(L.shieldScoreLbl(health.score, health.grade))}</div>
+               <div style="font-size:12px;color:var(--ink-soft)">${esc(
+                 health.overlaps.length > 0 ? L.shieldOverlapNote(health.overlaps.length) : L.shieldHealthyNote
+               )}</div>
+             </div>
+             <span class="health-grade ${health.overlaps.length > 0 || health.overBudget ? 'warn' : ''}">${esc(health.grade)}</span>
+           </div>`
+        : '';
+
     return `
       <section class="hero">
         <div class="hero-top">
@@ -486,6 +503,7 @@ class SubShieldApp {
         ${budgetHtml}
         <button class="btn primary block" id="btn-add-sub" style="margin-top:12px">${esc(L.addSub)}</button>
       </section>
+      ${healthHtml}
       ${trialsHtml}
       ${upHtml}
     `;
@@ -494,6 +512,10 @@ class SubShieldApp {
   private bindOverview() {
     this.root.querySelector('#btn-add-sub')?.addEventListener('click', () => this.openAddSheet());
     this.root.querySelector('#btn-set-budget')?.addEventListener('click', () => this.openBudgetSheet());
+    this.root.querySelector('#health-score-card')?.addEventListener('click', () => {
+      this.tab = 'insights';
+      this.render();
+    });
     this.root.querySelectorAll<HTMLElement>('.sub-card[data-sid]').forEach((el) => {
       el.addEventListener('click', () => this.openDetailSheet(el.dataset.sid!));
     });
@@ -663,11 +685,28 @@ class SubShieldApp {
         </section>`;
     }
 
+    const health = analyzeSubscriptionHealth(this.state.subscriptions, base, this.state.monthlyBudget, this.today());
+    const overlapHtml =
+      health.overlaps.length > 0
+        ? `<section class="overlap-box" id="overlap-alerts">
+             <div style="font-weight:800;font-size:14px;color:#92400e;margin-bottom:4px">${esc(L.overlapsTitle)}</div>
+             ${health.overlaps
+               .map(
+                 (o) =>
+                   `<div class="overlap-item">• ${esc(
+                     L.overlapCard(categoryLabel(o.category, this.lang), o.count, formatMoney(o.yearlyPotentialSave, base))
+                   )}</div>`
+               )
+               .join('')}
+           </section>`
+        : '';
+
     return `
       <section class="page-head">
         <h1>📈 ${esc(L.insightsTitle)}</h1>
         <p class="muted">${esc(L.insightsSub)}</p>
       </section>
+      ${overlapHtml}
       <section class="panel">
         <h3 class="panel-h">${esc(L.categoriesTitle)}</h3>
         ${catRows}
@@ -710,12 +749,36 @@ class SubShieldApp {
       (c) => `<option value="${c.code}" ${c.code === base ? 'selected' : ''}>${c.code} (${c.symbol.trim()})</option>`
     ).join('');
 
+    const goal = this.state.savingsGoalYearly || 300;
+    const goalPct = Math.min(100, Math.round((sum.savedYearly / goal) * 100));
+    const badges = savingsBadges(sum, this.state.subscriptions);
+
     return `
       <section class="page-head"><h1>🏦 ${esc(L.vaultTitle)}</h1></section>
       <section class="vault-hero">
         <div class="hero-lbl">${esc(L.vaultSavedYear)}</div>
         <div class="hero-num" id="vault-saved">${esc(formatMoney(sum.savedYearly, base))}</div>
         <div class="hero-sub">${esc(L.vaultSavedNote(sum.cancelledCount, formatMoney(sum.savedMonthly, base)))}</div>
+      </section>
+      <section class="challenge-card" id="savings-challenge">
+        <div class="budget-top" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <strong style="font-size:14px">🎯 ${esc(L.challengeTitle)}</strong>
+          <button class="pill" id="btn-edit-goal">${esc(L.editGoalBtn)}</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:6px">${esc(
+          L.challengeProgress(formatMoney(sum.savedYearly, base), formatMoney(goal, base), goalPct)
+        )}</div>
+        <div class="budget-track"><div class="budget-fill" style="width:${goalPct}%;background:#16a34a"></div></div>
+        <div class="badge-grid">
+          ${badges
+            .map(
+              (b) =>
+                `<div class="ach-badge ${b.unlocked ? 'unlocked' : ''}"><span>${b.emoji}</span><span>${esc(
+                  this.lang === 'zh' ? b.zh : b.en
+                )}</span></div>`
+            )
+            .join('')}
+        </div>
       </section>
       ${cancelledList}
       <section class="panel" style="margin-top:16px">
@@ -769,6 +832,7 @@ class SubShieldApp {
       this.render();
     });
     this.root.querySelector('#btn-edit-budget')?.addEventListener('click', () => this.openBudgetSheet());
+    this.root.querySelector('#btn-edit-goal')?.addEventListener('click', () => this.openGoalSheet());
     this.root.querySelector('#btn-export-csv')?.addEventListener('click', () => {
       if (!this.state.isPro) {
         this.openProSheet();
@@ -784,6 +848,49 @@ class SubShieldApp {
       }
       triggerDownload('subshield-renewals.ics', buildIcs(this.state.subscriptions, this.today()), 'text/calendar;charset=utf-8');
       this.showToast(L.exportedIcs);
+    });
+  }
+
+  private openGoalSheet() {
+    this.activeSheet = 'goal';
+    const L = this.L;
+    this.sheetRoot.innerHTML = `
+      <div class="sheet-backdrop" id="sheet-backdrop">
+        <div class="sheet" role="dialog" aria-modal="true">
+          <div class="sheet-grab"></div>
+          <div class="sheet-head">
+            <div class="sheet-title"><h2>🏆 ${esc(L.goalModalTitle)}</h2></div>
+            <button class="icon-btn" id="sheet-close">✕</button>
+          </div>
+          <div class="sheet-body">
+            <form id="goal-form" class="custom-form">
+              <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+                ${[300, 600, 1200]
+                  .map((v) => `<button type="button" class="pill" data-quick-goal="${v}">$${v}</button>`)
+                  .join('')}
+              </div>
+              <input id="inp-goal" class="search plain" type="number" step="10" min="50" value="${this.state.savingsGoalYearly}" />
+              <button class="btn primary block" type="submit" id="btn-save-goal">${esc(L.saveBtn)}</button>
+            </form>
+          </div>
+        </div>
+      </div>`;
+    document.body.classList.add('sheet-open');
+    this.bindSheetClose();
+    this.sheetRoot.querySelectorAll<HTMLButtonElement>('[data-quick-goal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = this.sheetRoot.querySelector<HTMLInputElement>('#inp-goal');
+        if (inp) inp.value = btn.dataset.quickGoal!;
+      });
+    });
+    this.sheetRoot.querySelector<HTMLFormElement>('#goal-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = Number(this.sheetRoot.querySelector<HTMLInputElement>('#inp-goal')?.value);
+      this.state.savingsGoalYearly = Number.isFinite(val) && val >= 50 ? Math.round(val) : 300;
+      this.persist();
+      this.closeSheet();
+      this.render();
+      this.showToast(L.goalSaved);
     });
   }
 

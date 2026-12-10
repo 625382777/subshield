@@ -241,15 +241,35 @@ def run() -> int:
         assert cdp.eval_js("document.querySelectorAll('#fc-chart .fc-col').length") == 12
         print("[PASS] 14 Insights renders full categories & 12-month forecast chart")
 
-        # 15 Vault CSV + ICS export + Restore Purchases
+        # 15 Vault CSV + ICS export + Restore Purchases + v1.1 Overlap & Goal Challenge
+        click(cdp, ".tab-btn[data-tab='overview']")
+        wait_for(cdp, "Boolean(document.querySelector('#health-score-card'))", desc="health score card")
+        click(cdp, "#btn-add-sub")
+        wait_for(cdp, "Boolean(document.querySelector('#sub-form'))", desc="add duplicate streaming sub")
+        set_val(cdp, "#f-name", "Max Streaming")
+        set_val(cdp, "#f-price", "16.99")
+        cdp.eval_js("(() => { const s = document.querySelector('#f-cat'); if (s) { s.value = 'streaming'; s.dispatchEvent(new Event('change',{bubbles:true})); } })()")
+        click(cdp, "#f-save")
+        wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="2nd streaming saved")
+        click(cdp, "#health-score-card")
+        wait_for(cdp, "Boolean(document.querySelector('#overlap-alerts'))", desc="overlap alert triggered on Insights")
+
         click(cdp, ".tab-btn[data-tab='vault']")
+        wait_for(cdp, "Boolean(document.querySelector('#savings-challenge'))", desc="savings challenge card")
+        click(cdp, "#btn-edit-goal")
+        wait_for(cdp, "Boolean(document.querySelector('#btn-save-goal'))", desc="goal modal")
+        set_val(cdp, "#inp-goal", "600")
+        click(cdp, "#btn-save-goal")
+        wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="goal saved")
+        assert save(cdp)["savingsGoalYearly"] == 600
+
         click(cdp, "#btn-export-csv")
         click(cdp, "#btn-export-ics")
         click(cdp, "#btn-pro")
         wait_for(cdp, "Boolean(document.querySelector('#btn-restore-pro'))", desc="restore button")
         click(cdp, "#btn-restore-pro")
         wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="restore closed")
-        print("[PASS] 15 Pro CSV/ICS export & Restore Purchases work cleanly")
+        print("[PASS] 15 Pro CSV/ICS export, v1.1 Shield Score, Overlap Alert & Savings Challenge pass")
 
         # 16 Offline-only & zero exceptions
         hosts = {urllib.parse.urlparse(u).hostname for u in cdp.requests if u.startswith("http")}

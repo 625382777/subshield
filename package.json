@@ -1,6 +1,6 @@
 {
   "name": "subshield",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "SubShield: Track Subscriptions - offline, private, no-bank-login subscription & free-trial tracker with 12-month forecast and cancellation savings vault.",
   "type": "module",

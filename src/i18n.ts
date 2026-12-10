@@ -167,7 +167,18 @@ export const STRINGS = {
     budgetModalTitle: 'Monthly Budget Target',
     budgetPh: 'e.g. 150 (leave empty to clear)',
     budgetSaved: 'Budget updated',
-    close: 'Close'
+    close: 'Close',
+    // v1.1 Shield Health Score + Overlap Detector + Annual Challenge Badges
+    shieldScoreLbl: (score: number, grade: string) => `Shield Score ${score} · ${grade}`,
+    shieldHealthyNote: 'Clean stack · no duplicate categories detected',
+    shieldOverlapNote: (n: number) => `${n} duplicate category overlap${n === 1 ? '' : 's'} — tap to inspect`,
+    overlapsTitle: '⚠️ Duplicate Category Overlaps',
+    overlapCard: (cat: string, cnt: number, yrSave: string) => `${cat} (${cnt} active) — cutting 1 saves ~${yrSave}/yr`,
+    challengeTitle: 'Annual Savings Challenge',
+    challengeProgress: (saved: string, goal: string, pct: number) => `${saved} / ${goal} (${pct}%)`,
+    editGoalBtn: 'Edit Goal',
+    goalModalTitle: 'Annual Savings Challenge Goal',
+    goalSaved: 'Savings goal updated'
   },
   zh: {
     appName: 'SubShield 订阅盾',
@@ -274,7 +285,18 @@ export const STRINGS = {
     budgetModalTitle: '设置月度订阅预算',
     budgetPh: '例如：150（留空则清除预算）',
     budgetSaved: '预算已更新',
-    close: '关闭'
+    close: '关闭',
+    // v1.1 Shield Health Score + Overlap Detector + Annual Challenge Badges
+    shieldScoreLbl: (score: number, grade: string) => `订阅健康分 ${score} · ${grade}`,
+    shieldHealthyNote: '订阅结构清爽，暂无同类重复扣费',
+    shieldOverlapNote: (n: number) => `发现 ${n} 组同类重复会员，点击查看省钱建议`,
+    overlapsTitle: '⚠️ 同类重复订阅检测',
+    overlapCard: (cat: string, cnt: number, yrSave: string) => `${cat}（${cnt} 项并行）— 砍掉 1 项每年可省约 ${yrSave}`,
+    challengeTitle: '年度省钱挑战目标',
+    challengeProgress: (saved: string, goal: string, pct: number) => `已达成 ${saved} / ${goal} (${pct}%)`,
+    editGoalBtn: '调整目标',
+    goalModalTitle: '设置年度省钱目标',
+    goalSaved: '省钱目标已更新'
   }
 };
 

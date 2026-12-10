@@ -6,6 +6,7 @@ export interface SaveState {
   lang: Lang;
   baseCurrency: CurrencyCode;
   monthlyBudget: number | null;
+  savingsGoalYearly: number;
   isPro: boolean;
   subscriptions: Subscription[];
 }
@@ -30,6 +31,7 @@ export function defaultState(): SaveState {
     lang: navLang.toLowerCase().startsWith('zh') ? 'zh' : 'en',
     baseCurrency: 'USD',
     monthlyBudget: null,
+    savingsGoalYearly: 300,
     isPro: false,
     subscriptions: []
   };
@@ -72,10 +74,12 @@ function sanitize(raw: unknown): SaveState {
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Partial<SaveState>;
   const budget = typeof r.monthlyBudget === 'number' && r.monthlyBudget > 0 ? r.monthlyBudget : null;
+  const goal = typeof r.savingsGoalYearly === 'number' && r.savingsGoalYearly > 0 ? Math.round(r.savingsGoalYearly) : 300;
   return {
     lang: r.lang === 'zh' || r.lang === 'en' ? r.lang : base.lang,
     baseCurrency: isCurrencyCode(r.baseCurrency) ? r.baseCurrency : base.baseCurrency,
     monthlyBudget: budget,
+    savingsGoalYearly: goal,
     isPro: Boolean(r.isPro),
     subscriptions: Array.isArray(r.subscriptions)
       ? r.subscriptions.map(sanitizeSub).filter((x): x is Subscription => x !== null)
