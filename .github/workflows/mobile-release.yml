@@ -1,0 +1,138 @@
+name: Build & Publish iOS to App Store Connect
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_to_app_store:
+        description: "Upload signed IPA to App Store Connect / TestFlight?"
+        type: boolean
+        default: true
+
+jobs:
+  build-ios:
+    runs-on: macos-26-intel
+    env:
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+      BUNDLE_ID: com.luckstone.subshield
+      XCODE_PROJECT: ios/App/App.xcodeproj
+      XCODE_SCHEME: App
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies, build web & sync Capacitor iOS
+        run: |
+          rm -f package-lock.json
+          npm install --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm run build
+          npx cap sync ios
+
+      - name: Increment iOS build number
+        run: |
+          NEW_BUILD=${{ github.run_number }}
+          echo "Setting CURRENT_PROJECT_VERSION=$NEW_BUILD"
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*/CURRENT_PROJECT_VERSION = $NEW_BUILD/g" "$XCODE_PROJECT/project.pbxproj"
+
+      - name: Install Codemagic CLI tools
+        run: python -m pip install --upgrade pip codemagic-cli-tools
+
+      - name: Validate App Store Connect secrets
+        run: |
+          if [ -z "$APP_STORE_CONNECT_ISSUER_ID" ] || [ -z "$APP_STORE_CONNECT_KEY_IDENTIFIER" ] || [ -z "$APP_STORE_CONNECT_PRIVATE_KEY" ]; then
+            echo "ERROR: Missing ASC_ISSUER_ID, ASC_KEY_ID, or ASC_PRIVATE_KEY in GitHub Repository Secrets."
+            exit 1
+          fi
+          ISSUER_CLEAN=$(printf '%s' "$APP_STORE_CONNECT_ISSUER_ID" | tr -d ' \t\r\n')
+          KEY_ID_CLEAN=$(printf '%s' "$APP_STORE_CONNECT_KEY_IDENTIFIER" | tr -d ' \t\r\n')
+          echo "APP_STORE_CONNECT_ISSUER_ID=$ISSUER_CLEAN" >> "$GITHUB_ENV"
+          echo "APP_STORE_CONNECT_KEY_IDENTIFIER=$KEY_ID_CLEAN" >> "$GITHUB_ENV"
+          {
+            echo "APP_STORE_CONNECT_PRIVATE_KEY<<EOF_ASC_KEY"
+            printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" | tr -d '\r'
+            echo "EOF_ASC_KEY"
+          } >> "$GITHUB_ENV"
+          if [ -z "$CERTIFICATE_PRIVATE_KEY" ]; then
+            echo "No CERTIFICATE_PRIVATE_KEY secret set; generating ephemeral PKCS#1 RSA 2048 key..."
+            rm -f /tmp/cm_ephemeral_rsa /tmp/cm_ephemeral_rsa.pub
+            ssh-keygen -t rsa -b 2048 -m PEM -f /tmp/cm_ephemeral_rsa -q -N ""
+            {
+              echo "CERTIFICATE_PRIVATE_KEY<<EOF_CERT_KEY"
+              cat /tmp/cm_ephemeral_rsa
+              echo "EOF_CERT_KEY"
+            } >> "$GITHUB_ENV"
+          else
+            {
+              echo "CERTIFICATE_PRIVATE_KEY<<EOF_CERT_KEY"
+              printf '%s\n' "$CERTIFICATE_PRIVATE_KEY" | tr -d '\r'
+              echo "EOF_CERT_KEY"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Initialize macOS keychain
+        run: keychain initialize
+
+      - name: Fetch or create iOS App Store certificate & profile
+        run: |
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+
+      - name: Add signing certificates to keychain
+        run: keychain add-certificates
+
+      - name: Apply signing profile to Xcode project
+        run: xcode-project use-profiles --project "$XCODE_PROJECT"
+
+      - name: Build signed IPA (Capacitor SPM)
+        run: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+
+      - name: Publish IPA to App Store Connect
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.upload_to_app_store }}
+        run: |
+          IPA_FILE=$(find build/ios/ipa -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_FILE" ]; then
+            echo "::error title=MissingIPA::No .ipa found under build/ios/ipa"
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_IDENTIFIER}.p8"
+          printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          echo "Uploading $IPA_FILE via xcrun altool..."
+          set +e
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE" \
+            --apiKey "$APP_STORE_CONNECT_KEY_IDENTIFIER" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" 2>&1 | tee /tmp/altool_upload.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          rm -f "$KEY_FILE"
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            ERR_SUMMARY=$(grep -E "ERROR|ITMS-|NSLocalized|status|message|Unable|No suitable" /tmp/altool_upload.log | tail -n 8 | tr '\r\n' ' ' | cut -c1-900)
+            if [ -z "$ERR_SUMMARY" ]; then
+              ERR_SUMMARY=$(tail -n 10 /tmp/altool_upload.log | tr '\r\n' ' ' | cut -c1-900)
+            fi
+            echo "::error title=AltoolUploadFailed::$ERR_SUMMARY"
+            exit "$EXIT_CODE"
+          fi
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subshield-ios-ipa
+          path: build/ios/ipa/*.ipa
+          retention-days: 14

@@ -1,0 +1,27 @@
+{
+  "name": "subshield",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SubShield: Track Subscriptions - offline, private, no-bank-login subscription & free-trial tracker with 12-month forecast and cancellation savings vault.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5191 --host",
+    "build": "vite build",
+    "preview": "vite preview --port 5191",
+    "test": "node scripts/selftest.ts",
+    "ios:open": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/preferences": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.3"
+  }
+}

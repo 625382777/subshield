@@ -1,0 +1,8 @@
+{
+  "appId": "com.luckstone.subshield",
+  "appName": "SubShield",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never"
+  }
+}
