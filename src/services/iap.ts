@@ -33,11 +33,6 @@ interface StoreKitNativePlugin {
 
 const StoreKit = registerPlugin<StoreKitNativePlugin>('StoreKit');
 
-function isQaMock(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('qa') === '1';
-}
-
 export function isNativeIos(): boolean {
   try {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
@@ -55,8 +50,17 @@ export async function fetchProProduct(): Promise<ProductInfo> {
       return { available: false, id: PRO_PRODUCT_ID, displayPrice: DEFAULT_PRICE_DISPLAY };
     }
   }
+  if (import.meta.env.VITE_QA_BUILD === '1') {
+    const qa = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qa') === '1';
+    return {
+      available: qa,
+      id: PRO_PRODUCT_ID,
+      displayName: 'SubShield Pro',
+      displayPrice: DEFAULT_PRICE_DISPLAY
+    };
+  }
   return {
-    available: isQaMock(),
+    available: false,
     id: PRO_PRODUCT_ID,
     displayName: 'SubShield Pro',
     displayPrice: DEFAULT_PRICE_DISPLAY
@@ -83,8 +87,11 @@ export async function buyPro(): Promise<PurchaseResult> {
       return { status: 'unavailable', error: e instanceof Error ? e.message : String(e) };
     }
   }
-  if (isQaMock()) {
-    return { status: 'purchased', productId: PRO_PRODUCT_ID, transactionId: 'qa_mock_tx_1' };
+  if (import.meta.env.VITE_QA_BUILD === '1') {
+    const qa = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qa') === '1';
+    if (qa) {
+      return { status: 'purchased', productId: PRO_PRODUCT_ID, transactionId: 'qa_mock_tx_1' };
+    }
   }
   return { status: 'unavailable', error: 'Purchases are only available in the iOS App Store app.' };
 }
@@ -99,8 +106,11 @@ export async function restorePro(): Promise<{ restored: boolean; error?: string 
       return { restored: false, error: e instanceof Error ? e.message : String(e) };
     }
   }
-  if (isQaMock()) {
-    return { restored: true };
+  if (import.meta.env.VITE_QA_BUILD === '1') {
+    const qa = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qa') === '1';
+    if (qa) {
+      return { restored: true };
+    }
   }
   return { restored: false };
 }

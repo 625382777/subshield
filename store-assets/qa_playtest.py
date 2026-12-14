@@ -1,8 +1,11 @@
 """Zero-traffic headless Edge CDP QA for SubShield (local 127.0.0.1 only, --no-proxy-server)."""
 import datetime
 import http.client
+import http.server
 import json
+import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -64,8 +67,39 @@ def add_sub_via_preset(cdp, preset_id: str, trial_in_days: int | None = None, cu
     wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="sheet closed after save")
 
 
+def audit_prod_bundle(app_root: pathlib.Path) -> None:
+    assets_dir = app_root / "dist" / "assets"
+    js_files = list(assets_dir.glob("*.js"))
+    assert js_files, f"No built JS found under {assets_dir}"
+    pat = re.compile(r"(qa_mock|applyShowcase|window\.location\.search|\?qa=|\?shot=|isQaMock|VITE_QA_BUILD)", re.I)
+    for jf in js_files:
+        txt = jf.read_text(encoding="utf-8", errors="ignore")
+        m = pat.search(txt)
+        assert not m, f"Hidden/QA marker {m.group(0)!r} found in production bundle {jf.name}"
+    print("[PASS] 0 Production bundle dist/assets/*.js clean of hidden/QA flags")
+
+
 def run() -> int:
-    server = ThreadingTCPServer(("127.0.0.1", 0), QuietDistHandler)
+    app_root = pathlib.Path(__file__).resolve().parent.parent
+    audit_prod_bundle(app_root)
+    qa_dist = tempfile.mkdtemp(prefix="ss_dist_qa_")
+    subprocess.run(
+        ["npx.cmd", "vite", "build", "--outDir", qa_dist],
+        cwd=str(app_root),
+        env={**os.environ, "VITE_QA_BUILD": "1"},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+    )
+
+    class QaHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=qa_dist, **kw)
+
+        def log_message(self, format: str, *args) -> None:
+            pass
+
+    server = ThreadingTCPServer(("127.0.0.1", 0), QaHandler)
     http_port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     cdp_port = get_free_port()
@@ -289,6 +323,7 @@ def run() -> int:
         server.shutdown()
         server.server_close()
         shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(qa_dist, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -88,8 +88,6 @@ class SubShieldApp {
   private toastRoot: HTMLElement;
   private state!: SaveState;
   private tab: Tab = 'overview';
-  private demo = false;
-  private demoToday = '';
   private proPrice = DEFAULT_PRICE_DISPLAY;
   private subQuery = '';
   private subCat: CategoryId | 'all' = 'all';
@@ -114,7 +112,7 @@ class SubShieldApp {
   }
 
   private today(): string {
-    return this.demoToday || todayIso();
+    return todayIso();
   }
 
   private subTitle(s: Subscription): string {
@@ -123,16 +121,8 @@ class SubShieldApp {
 
   private async init() {
     this.state = await loadState();
-    const params = new URLSearchParams(window.location.search);
-    const shot = params.get('shot');
-    if (shot) this.applyShowcase(shot, params.get('lang'));
     this.render();
-    if (shot === 'add') this.openAddSheet();
-    else if (shot === 'pro') this.openProSheet();
-
-    if (!this.demo) {
-      void this.syncIap();
-    }
+    void this.syncIap();
   }
 
   private async syncIap() {
@@ -160,155 +150,7 @@ class SubShieldApp {
     }
   }
 
-  /** Deterministic showcase states (?shot=overview|subs|insights|vault|add|pro). Never persisted. */
-  private applyShowcase(shot: string, lang: string | null) {
-    this.demo = true;
-    const base = todayIso();
-    this.demoToday = base;
-    this.state = {
-      lang: lang === 'zh' ? 'zh' : 'en',
-      baseCurrency: 'USD',
-      monthlyBudget: 160,
-      savingsGoalYearly: 600,
-      isPro: shot !== 'pro',
-      subscriptions: [
-        {
-          id: 'd1',
-          name: 'Adobe Creative Cloud',
-          zhName: 'Adobe 全家桶',
-          category: 'ai_work',
-          emoji: '🖌️',
-          color: '#ff0000',
-          price: 59.99,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 2),
-          isTrial: true,
-          trialEndDate: addDays(base, 2),
-          status: 'active',
-          cancelHintEn: 'Cancel in Adobe Account -> Plans before trial ends.',
-          cancelHintZh: '请在试用结束前于 Adobe 官网方案页关闭自动续费。'
-        },
-        {
-          id: 'd2',
-          name: 'ChatGPT Plus',
-          category: 'ai_work',
-          emoji: '🤖',
-          color: '#10a37f',
-          price: 20.0,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 5),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd3',
-          name: 'Netflix',
-          zhName: '奈飞 Netflix',
-          category: 'streaming',
-          emoji: '🎬',
-          color: '#e50914',
-          price: 15.49,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 8),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd4',
-          name: 'Spotify Premium',
-          zhName: 'Spotify 音乐',
-          category: 'music_news',
-          emoji: '🎧',
-          color: '#1db954',
-          price: 11.99,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 14),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd5',
-          name: 'iCloud+ (200GB)',
-          zhName: 'iCloud+ 云存储',
-          category: 'cloud_dev',
-          emoji: '☁️',
-          color: '#007aff',
-          price: 2.99,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 21),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd6',
-          name: 'Amazon Prime',
-          category: 'shopping_delivery',
-          emoji: '📦',
-          color: '#ff9900',
-          price: 139.0,
-          currency: 'USD',
-          cycle: 'yearly',
-          nextDate: addDays(base, 64),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd7',
-          name: 'PlayStation Plus',
-          category: 'gaming',
-          emoji: '🎮',
-          color: '#003791',
-          price: 79.99,
-          currency: 'USD',
-          cycle: 'yearly',
-          nextDate: addDays(base, 128),
-          isTrial: false,
-          status: 'active'
-        },
-        {
-          id: 'd8',
-          name: 'ExpressVPN',
-          category: 'cloud_dev',
-          emoji: '🔴',
-          color: '#da3940',
-          price: 12.95,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 10),
-          isTrial: false,
-          status: 'cancelled',
-          cancelledAt: addDays(base, -12)
-        },
-        {
-          id: 'd9',
-          name: 'Old Gym Membership',
-          zhName: '健身房旧卡',
-          category: 'fitness_health',
-          emoji: '🏋️',
-          color: '#0284c7',
-          price: 35.0,
-          currency: 'USD',
-          cycle: 'monthly',
-          nextDate: addDays(base, 3),
-          isTrial: false,
-          status: 'cancelled',
-          cancelledAt: addDays(base, -35)
-        }
-      ]
-    };
-    if (shot === 'subs' || shot === 'add' || shot === 'pro') this.tab = 'subs';
-    else if (shot === 'insights') this.tab = 'insights';
-    else if (shot === 'vault') this.tab = 'vault';
-    else this.tab = 'overview';
-  }
-
   private persist() {
-    if (this.demo) return;
     void saveState(this.state);
   }
 
