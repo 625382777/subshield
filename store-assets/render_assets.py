@@ -42,7 +42,7 @@ SHOTS = [
     ("overview", "Spot silent auto-renewals", "100% offline · zero bank logins"),
     ("subs", "120+ presets ready in 2 taps", "Streaming, AI tools, cloud & bills"),
     ("insights", "Catch annual bill spikes early", "12-month cash-flow forecast"),
-    ("add", "Free-trial countdown guard", "Never forget to cancel in time"),
+    ("add", "Renewal countdown reminders", "Get alerted before auto-billing"),
     ("vault", "Track every dollar you save", "Cancellation vault + CSV & .ics"),
 ]
 

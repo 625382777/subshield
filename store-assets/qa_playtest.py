@@ -68,15 +68,19 @@ def add_sub_via_preset(cdp, preset_id: str, trial_in_days: int | None = None, cu
 
 
 def audit_prod_bundle(app_root: pathlib.Path) -> None:
-    assets_dir = app_root / "dist" / "assets"
-    js_files = list(assets_dir.glob("*.js"))
-    assert js_files, f"No built JS found under {assets_dir}"
-    pat = re.compile(r"(qa_mock|applyShowcase|window\.location\.search|\?qa=|\?shot=|isQaMock|VITE_QA_BUILD)", re.I)
-    for jf in js_files:
-        txt = jf.read_text(encoding="utf-8", errors="ignore")
-        m = pat.search(txt)
-        assert not m, f"Hidden/QA marker {m.group(0)!r} found in production bundle {jf.name}"
-    print("[PASS] 0 Production bundle dist/assets/*.js clean of hidden/QA flags")
+    pat = re.compile(
+        r"(qa_mock|applyShowcase|applyStoreScreenshot|window\.location\.search|\?qa=|\?shot=|isQaMock|VITE_QA_BUILD)",
+        re.I,
+    )
+    for sub in ("dist/assets", "ios/App/App/public/assets"):
+        assets_dir = app_root / sub
+        js_files = list(assets_dir.glob("*.js"))
+        assert js_files, f"No built JS found under {assets_dir}"
+        for jf in js_files:
+            txt = jf.read_text(encoding="utf-8", errors="ignore")
+            m = pat.search(txt)
+            assert not m, f"Hidden/QA marker {m.group(0)!r} found in production bundle {sub}/{jf.name}"
+    print("[PASS] 0 Production bundles dist/ & ios/public/ clean of hidden/QA flags")
 
 
 def run() -> int:
@@ -191,9 +195,20 @@ def run() -> int:
         click(cdp, ".sub-card[data-sid]")
         wait_for(cdp, "Boolean(document.querySelector('#e-save'))", desc="detail edit modal")
         set_val(cdp, "#e-price", "19.99")
+        set_val(cdp, "#e-notes", "Edited note QA")
         click(cdp, "#e-save")
         wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="edit saved")
-        print("[PASS] 5 Monthly budget & subscription editing work")
+        click(cdp, "#btn-lang")
+        wait_for(cdp, "document.body.innerText.includes('总览')", desc="zh switch for rename check")
+        click(cdp, ".sub-card[data-sid]")
+        wait_for(cdp, "Boolean(document.querySelector('#e-cat'))", desc="edit sheet in zh")
+        set_val(cdp, "#e-name", "家庭影视会员")
+        click(cdp, "#e-save")
+        wait_for(cdp, "!document.querySelector('#sheet-backdrop')", desc="zh rename saved")
+        assert "家庭影视会员" in cdp.eval_js("document.body.innerText"), "ZH preset rename failed to update title"
+        click(cdp, "#btn-lang")
+        wait_for(cdp, "document.body.innerText.includes('Monthly Spend')", desc="restored EN after rename")
+        print("[PASS] 5 Monthly budget, notes/category edit & Chinese preset rename work")
 
         # 6 Cancel 1 sub -> Savings Vault + slot freed
         click(cdp, ".sub-card[data-sid]")

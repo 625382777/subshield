@@ -94,6 +94,7 @@ class SubShieldApp {
   private subStatus: SubStatusFilter = 'active';
   private activeSheet: 'pro' | 'add' | 'detail' | 'budget' | 'goal' | null = null;
   private openSubId: string | null = null;
+  private simPausedIds = new Set<string>();
   private toastTimer = 0;
 
   constructor() {
@@ -213,6 +214,8 @@ class SubShieldApp {
       if (this.activeSheet === 'pro') this.openProSheet();
       else if (this.activeSheet === 'detail' && this.openSubId) this.openDetailSheet(this.openSubId);
       else if (this.activeSheet === 'add') this.openAddSheet();
+      else if (this.activeSheet === 'budget') this.openBudgetSheet();
+      else if (this.activeSheet === 'goal') this.openGoalSheet();
     });
     this.root.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -535,11 +538,46 @@ class SubShieldApp {
              ${health.overlaps
                .map(
                  (o) =>
-                   `<div class="overlap-item">• ${esc(
+                   `<button type="button" class="overlap-item" data-jump-cat="${esc(o.category)}" style="display:block;width:100%;text-align:left;background:none;border:none;padding:3px 0;color:inherit;font:inherit;cursor:pointer;">• ${esc(
                      L.overlapCard(categoryLabel(o.category, this.lang), o.count, formatMoney(o.yearlyPotentialSave, base))
-                   )}</div>`
+                   )} →</button>`
                )
                .join('')}
+           </section>`
+        : '';
+
+    const activeSubs = this.state.subscriptions.filter((s) => s.status === 'active');
+    const activeIdSet = new Set(activeSubs.map((s) => s.id));
+    for (const id of [...this.simPausedIds]) {
+      if (!activeIdSet.has(id)) this.simPausedIds.delete(id);
+    }
+    const simSubs = this.state.subscriptions.map((s) =>
+      this.simPausedIds.has(s.id) ? { ...s, status: 'cancelled' as const } : s
+    );
+    const simHealth = analyzeSubscriptionHealth(simSubs, base, this.state.monthlyBudget, this.today());
+    const simYrSave = activeSubs
+      .filter((s) => this.simPausedIds.has(s.id))
+      .reduce((acc, s) => acc + yearlyEquivalent(s, base), 0);
+
+    const simHtml =
+      activeSubs.length > 0
+        ? `<section class="panel" id="trim-simulator" style="margin-top:14px">
+             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+               <h3 class="panel-h" style="margin:0">${esc(L.simTitle)}</h3>
+               ${this.simPausedIds.size > 0 ? `<button type="button" class="pill" id="btn-sim-reset">${esc(L.simClear)}</button>` : ''}
+             </div>
+             <p class="muted" style="margin:0 0 10px;font-size:12px;">${esc(L.simSub)}</p>
+             <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+               ${activeSubs
+                 .map((s) => {
+                   const paused = this.simPausedIds.has(s.id);
+                   return `<button type="button" class="pill ${paused ? 'on' : ''}" data-sim-sub="${esc(s.id)}">${paused ? '✂️ ' : ''}${esc(this.subTitle(s))} (${esc(formatMoney(yearlyEquivalent(s, base), base))}${esc(cycleShort('yearly', this.lang))})</button>`;
+                 })
+                 .join('')}
+             </div>
+             <div id="sim-result" style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#ecfdf5;color:#065f46;font-size:13px;font-weight:800;">
+               ${esc(L.simResult(formatMoney(simYrSave, base), simHealth.score, simHealth.grade))}
+             </div>
            </section>`
         : '';
 
@@ -553,12 +591,34 @@ class SubShieldApp {
         <h3 class="panel-h">${esc(L.categoriesTitle)}</h3>
         ${catRows}
       </section>
+      ${simHtml}
       ${forecastHtml}
     `;
   }
 
   private bindInsights() {
     this.root.querySelector('#btn-unlock-insights')?.addEventListener('click', () => this.openProSheet());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-jump-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.subCat = btn.dataset.jumpCat as CategoryId;
+        this.subStatus = 'active';
+        this.tab = 'subs';
+        this.render();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sim-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.simSub!;
+        if (this.simPausedIds.has(sid)) this.simPausedIds.delete(sid);
+        else this.simPausedIds.add(sid);
+        tapFeedback();
+        this.render();
+      });
+    });
+    this.root.querySelector('#btn-sim-reset')?.addEventListener('click', () => {
+      this.simPausedIds.clear();
+      this.render();
+    });
   }
 
   // ---------- vault & settings tab
@@ -669,7 +729,11 @@ class SubShieldApp {
       });
     });
     this.root.querySelector<HTMLSelectElement>('#sel-base-currency')?.addEventListener('change', (e) => {
-      this.state.baseCurrency = (e.target as HTMLSelectElement).value as CurrencyCode;
+      const nextCur = (e.target as HTMLSelectElement).value as CurrencyCode;
+      this.state.baseCurrency = nextCur;
+      if (this.state.savingsGoalYearly === 300 || this.state.savingsGoalYearly === 1500 || this.state.savingsGoalYearly === 30000) {
+        this.state.savingsGoalYearly = nextCur === 'JPY' ? 30000 : nextCur === 'CNY' || nextCur === 'HKD' ? 1500 : 300;
+      }
       this.persist();
       this.render();
     });
@@ -696,6 +760,13 @@ class SubShieldApp {
   private openGoalSheet() {
     this.activeSheet = 'goal';
     const L = this.L;
+    const base = this.state.baseCurrency;
+    const quickGoals =
+      base === 'JPY'
+        ? [30000, 60000, 120000]
+        : base === 'CNY' || base === 'HKD'
+        ? [1500, 3000, 6000]
+        : [300, 600, 1200];
     this.sheetRoot.innerHTML = `
       <div class="sheet-backdrop" id="sheet-backdrop">
         <div class="sheet" role="dialog" aria-modal="true">
@@ -707,8 +778,8 @@ class SubShieldApp {
           <div class="sheet-body">
             <form id="goal-form" class="custom-form">
               <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-                ${[300, 600, 1200]
-                  .map((v) => `<button type="button" class="pill" data-quick-goal="${v}">$${v}</button>`)
+                ${quickGoals
+                  .map((v) => `<button type="button" class="pill" data-quick-goal="${v}">${esc(formatMoney(v, base).replace(/\.00$/, ''))}</button>`)
                   .join('')}
               </div>
               <input id="inp-goal" class="search plain" type="number" step="10" min="50" value="${this.state.savingsGoalYearly}" />
@@ -785,6 +856,7 @@ class SubShieldApp {
     let selectedEmoji = '🛡️';
     let selectedColor = '#2563eb';
     let selectedZhName = '';
+    let presetChosenName = '';
     let hintEn = '';
     let hintZh = '';
 
@@ -888,9 +960,10 @@ class SubShieldApp {
           selectedEmoji = p.emoji;
           selectedColor = p.color;
           selectedZhName = p.zh;
+          presetChosenName = this.lang === 'zh' ? p.zh : p.name;
           hintEn = p.cancelHintEn;
           hintZh = p.cancelHintZh;
-          (this.sheetRoot.querySelector('#f-name') as HTMLInputElement).value = this.lang === 'zh' ? p.zh : p.name;
+          (this.sheetRoot.querySelector('#f-name') as HTMLInputElement).value = presetChosenName;
           (this.sheetRoot.querySelector('#f-price') as HTMLInputElement).value = String(p.defaultPrice);
           (this.sheetRoot.querySelector('#f-cycle') as HTMLSelectElement).value = p.defaultCycle;
           (this.sheetRoot.querySelector('#f-cat') as HTMLSelectElement).value = p.category;
@@ -939,6 +1012,11 @@ class SubShieldApp {
       if (!name || !Number.isFinite(price) || price < 0) {
         this.showToast(L.needNamePrice);
         return;
+      }
+      if (name !== presetChosenName) {
+        selectedZhName = '';
+        hintEn = '';
+        hintZh = '';
       }
       if (!this.state.isPro && currency !== this.state.baseCurrency) {
         this.openProSheet();
@@ -1005,6 +1083,11 @@ class SubShieldApp {
                 : ''
             }
             ${
+              sub.status === 'active' && daysUntil(sub.nextDate, this.today()) <= 0
+                ? `<button class="btn ghost block" id="btn-roll-cycle" style="margin-bottom:8px">${esc(L.rollCycleBtn)}</button>`
+                : ''
+            }
+            ${
               sub.status === 'active'
                 ? `<button class="btn mint block" id="btn-cancel-sub" style="margin-bottom:12px">💰 ${esc(
                     L.cancelSaveBtn
@@ -1013,7 +1096,7 @@ class SubShieldApp {
             }
             <form id="edit-form" class="custom-form">
               <label class="field-lbl">${esc(L.nameLbl)}
-                <input id="e-name" class="search plain" type="text" value="${esc(sub.name)}" required />
+                <input id="e-name" class="search plain" type="text" value="${esc(this.subTitle(sub))}" required />
               </label>
               <div class="row2">
                 <label class="field-lbl">${esc(L.priceLbl)}
@@ -1034,10 +1117,15 @@ class SubShieldApp {
                     (c) => `<option value="${c}" ${c === sub.cycle ? 'selected' : ''}>${esc(cycleLabel(c, this.lang))}</option>`
                   ).join('')}</select>
                 </label>
-                <label class="field-lbl">${esc(L.nextDateLbl)}
-                  <input id="e-date" class="search plain" type="date" value="${sub.nextDate}" />
+                <label class="field-lbl">${esc(L.categoryLbl)}
+                  <select id="e-cat" class="select">${CATEGORY_ORDER.map(
+                    (c) => `<option value="${c}" ${c === sub.category ? 'selected' : ''}>${categoryEmoji(c)} ${esc(categoryLabel(c, this.lang))}</option>`
+                  ).join('')}</select>
                 </label>
               </div>
+              <label class="field-lbl">${esc(L.nextDateLbl)}
+                <input id="e-date" class="search plain" type="date" value="${sub.nextDate}" />
+              </label>
               <label class="switch">
                 <input type="checkbox" id="e-trial" ${sub.isTrial ? 'checked' : ''} />
                 <span class="slider"></span>
@@ -1048,6 +1136,9 @@ class SubShieldApp {
                   <input id="e-trial-date" class="search plain" type="date" value="${sub.trialEndDate || sub.nextDate}" />
                 </label>
               </div>
+              <label class="field-lbl">${esc(L.notesLbl)}
+                <input id="e-notes" class="search plain" type="text" value="${esc(sub.notes ?? '')}" />
+              </label>
               <button class="btn primary block" type="submit" id="e-save">${esc(L.saveBtn)}</button>
               <button class="btn ghost block" type="button" id="e-del">🗑️ ${esc(L.deleteBtn)}</button>
             </form>
@@ -1056,6 +1147,19 @@ class SubShieldApp {
       </div>`;
     document.body.classList.add('sheet-open');
     this.bindSheetClose();
+
+    this.sheetRoot.querySelector('#btn-roll-cycle')?.addEventListener('click', () => {
+      const today = this.today();
+      let guard = 0;
+      while (daysUntil(sub.nextDate, today) <= 0 && guard++ < 1000) {
+        sub.nextDate = addCycle(sub.nextDate, sub.cycle);
+      }
+      this.persist();
+      tapFeedback();
+      this.closeSheet();
+      this.render();
+      this.showToast(L.rolledCycleToast(sub.nextDate));
+    });
 
     this.sheetRoot.querySelector('#btn-cancel-sub')?.addEventListener('click', () => {
       sub.status = 'cancelled';
@@ -1089,10 +1193,15 @@ class SubShieldApp {
         this.showToast(L.needNamePrice);
         return;
       }
-      sub.name = name;
+      const prevShown = this.subTitle(sub);
+      if (name !== prevShown) {
+        sub.name = name;
+        if (sub.zhName) sub.zhName = name;
+      }
       sub.price = price;
       sub.currency = (this.sheetRoot.querySelector<HTMLSelectElement>('#e-cur')?.value ?? sub.currency) as CurrencyCode;
       sub.cycle = (this.sheetRoot.querySelector<HTMLSelectElement>('#e-cycle')?.value ?? sub.cycle) as BillingCycle;
+      sub.category = (this.sheetRoot.querySelector<HTMLSelectElement>('#e-cat')?.value ?? sub.category) as CategoryId;
       sub.nextDate = this.sheetRoot.querySelector<HTMLInputElement>('#e-date')?.value || sub.nextDate;
       sub.isTrial = Boolean(tr?.checked);
       if (sub.isTrial) {
@@ -1100,6 +1209,9 @@ class SubShieldApp {
       } else {
         delete sub.trialEndDate;
       }
+      const notesVal = this.sheetRoot.querySelector<HTMLInputElement>('#e-notes')?.value.trim() || '';
+      if (notesVal) sub.notes = notesVal;
+      else delete sub.notes;
       this.persist();
       this.closeSheet();
       this.render();

@@ -178,7 +178,13 @@ export const STRINGS = {
     challengeProgress: (saved: string, goal: string, pct: number) => `${saved} / ${goal} (${pct}%)`,
     editGoalBtn: 'Edit Goal',
     goalModalTitle: 'Annual Savings Challenge Goal',
-    goalSaved: 'Savings goal updated'
+    goalSaved: 'Savings goal updated',
+    rollCycleBtn: '✓ Mark Renewed · Advance Due Date',
+    rolledCycleToast: (date: string) => `📅 Next renewal moved to ${date}`,
+    simTitle: '✂️ What-If Trim Simulator',
+    simSub: 'Tap active subscriptions to preview annual savings & boosted Shield Score.',
+    simResult: (yrSave: string, score: number, grade: string) => `Simulated trim: Save ${yrSave}/yr · Score ${score} (${grade})`,
+    simClear: 'Reset'
   },
   zh: {
     appName: 'SubShield 订阅盾',
@@ -296,7 +302,13 @@ export const STRINGS = {
     challengeProgress: (saved: string, goal: string, pct: number) => `已达成 ${saved} / ${goal} (${pct}%)`,
     editGoalBtn: '调整目标',
     goalModalTitle: '设置年度省钱目标',
-    goalSaved: '省钱目标已更新'
+    goalSaved: '省钱目标已更新',
+    rollCycleBtn: '✓ 已扣款 · 顺延至下个周期',
+    rolledCycleToast: (date: string) => `📅 下次扣款已顺延至 ${date}`,
+    simTitle: '✂️ 砍单省钱试算器',
+    simSub: '轻点试着暂停几项不常用的订阅，实时查看年省金额与健康分飙升效果。',
+    simResult: (yrSave: string, score: number, grade: string) => `试算结果：每年可省 ${yrSave} · 健康分升至 ${score} (${grade})`,
+    simClear: '重置试算'
   }
 };
 
